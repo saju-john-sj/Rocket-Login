@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lunar Nexus - Realistic Surface</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root { --primary: #00d2ff; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { height: 100vh; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; perspective: 1000px; }
+
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+        .login-card {
+            position: relative;
+            z-index: 5;
+            width: 450px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transform-style: preserve-3d;
+            transform: translateZ(-50px);
+            text-align: center;
+            color: white;
+            transition: opacity 0.8s ease, transform 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .hidden { opacity: 0; transform: translateZ(-600px) scale(0.5); pointer-events: none; }
+
+        .ui-wrap { width: 300px; display: flex; flex-direction: column; gap: 20px; }
+        h2 { font-size: 2.2rem; margin-bottom: 20px; letter-spacing: 8px; text-transform: uppercase; text-shadow: 0 0 20px var(--primary); }
+        input { width: 100%; padding: 15px; background: rgba(0, 210, 255, 0.05); border: 1px solid rgba(0, 210, 255, 0.3); border-radius: 4px; color: #fff; text-align: center; outline: none; }
+        
+        .login-btn {
+            width: 100%; padding: 18px; 
+            background: linear-gradient(90deg, transparent, var(--primary), transparent);
+            border: 1px solid var(--primary); color: #fff; font-weight: 800; cursor: pointer; transition: 0.4s;
+        }
+        .login-btn:hover { background: var(--primary); color: #000; box-shadow: 0 0 30px var(--primary); }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div class="login-card" id="card">
+        <h2>LUNAR NEXUS</h2>
+        <div class="ui-wrap">
+            <input type="text" placeholder="ACCESS KEY">
+            <input type="password" placeholder="NEURAL LINK">
+            <button class="login-btn" onclick="startDeployment()">AUTHORIZE</button>
+        </div>
+    </div>
+
+    <script>
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // --- PROCEDURAL MOON TEXTURE GENERATOR ---
+        function createMoonTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            
+            // Base Gray
+            ctx.fillStyle = '#888888';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Add "Craters" and noise
+            for (let i = 0; i < 1500; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = Math.random() * 3;
+                ctx.fillStyle = Math.random() > 0.5 ? '#666666' : '#999999';
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Larger Craters
+            for (let i = 0; i < 20; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = Math.random() * 15 + 5;
+                ctx.strokeStyle = '#555555';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        const moonTex = createMoonTexture();
+
+        // Lighting
+        scene.add(new THREE.AmbientLight(0x222222));
+        const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+        sun.position.set(-20, 10, 10);
+        scene.add(sun);
+
+        // Stars
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = new Float32Array(8000 * 3);
+        for(let i=0; i<24000; i++) starPos[i] = (Math.random() - 0.5) * 1200;
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({size: 0.9, color: 0xffffff})));
+
+        // --- THE MOON (Cratered) ---
+        const moon = new THREE.Mesh(
+            new THREE.SphereGeometry(10, 64, 64),
+            new THREE.MeshStandardMaterial({ 
+                map: moonTex, 
+                bumpMap: moonTex, 
+                bumpScale: 0.4, 
+                roughness: 0.9 
+            })
+        );
+        scene.add(moon);
+
+        // --- THE ROCKET ---
+        const rocket = new THREE.Group();
+        const rBody = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 2.2), new THREE.MeshStandardMaterial({color: 0xeeeeee}));
+        const rNose = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8), new THREE.MeshStandardMaterial({color: 0xeeeeee}));
+        rNose.position.y = 1.5;
+        const engineGlow = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.25, 0.05, 1.8), 
+            new THREE.MeshBasicMaterial({color: 0x00d2ff, transparent: true, opacity: 0.8})
+        );
+        engineGlow.position.y = -1.8;
+        rocket.add(rBody, rNose, engineGlow);
+        scene.add(rocket);
+
+        // --- THE SATELLITE (BIGGER) ---
+        const satellite = new THREE.Group();
+        const sCore = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshStandardMaterial({color: 0x999999, metalness: 0.9}));
+        const sPanelL = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.8, 0.1), new THREE.MeshStandardMaterial({color: 0x0044aa, emissive: 0x001133}));
+        sPanelL.position.x = 2;
+        const sPanelR = sPanelL.clone();
+        sPanelR.position.x = -2;
+        satellite.add(sCore, sPanelL, sPanelR);
+        satellite.visible = false;
+        satellite.scale.set(0,0,0);
+        scene.add(satellite);
+
+        camera.position.z = 28;
+
+        let state = "WAITING"; 
+        let launchStartTime = 0;
+        const clock = new THREE.Clock();
+
+        function startDeployment() {
+            document.getElementById('card').classList.add('hidden');
+            state = "DEPLOYING";
+            launchStartTime = clock.getElapsedTime();
+            satellite.position.copy(rocket.position);
+            satellite.visible = true;
+            satellite.scale.set(1,1,1);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = clock.getElapsedTime();
+            moon.rotation.y += 0.001;
+            engineGlow.scale.x = engineGlow.scale.z = 0.8 + Math.sin(t * 25) * 0.2;
+
+            if (state === "WAITING") {
+                rocket.position.x = Math.sin(t * 0.4) * 19;
+                rocket.position.z = Math.cos(t * 0.4) * 16;
+                rocket.position.y = Math.sin(t * 0.7) * 4;
+                rocket.lookAt(new THREE.Vector3(Math.sin((t+0.1)*0.4)*19, Math.sin((t+0.1)*0.7)*4, Math.cos((t+0.1)*0.4)*16));
+                rocket.rotateX(Math.PI/2);
+
+            } else if (state === "DEPLOYING") {
+                const elapsed = t - launchStartTime;
+                rocket.position.z += elapsed * 1.2;
+                rocket.position.y += elapsed * 0.4;
+                if(rocket.position.z > 80) rocket.visible = false;
+
+                satellite.rotation.y += 0.005;
+                satellite.position.x += (Math.sin(t * 0.3) * 16 - satellite.position.x) * 0.02;
+                satellite.position.z += (Math.cos(t * 0.3) * 16 - satellite.position.z) * 0.02;
+
+                if (elapsed > 8) state = "FINISHED";
+            } else {
+                satellite.position.x = Math.sin(t * 0.25) * 16;
+                satellite.position.z = Math.cos(t * 0.25) * 16;
+                satellite.position.y = Math.sin(t * 0.1) * 3;
+                satellite.rotation.y += 0.003;
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
